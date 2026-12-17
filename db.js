@@ -1,7 +1,7 @@
 // كل التعامل مع Firebase هنا
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js';
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js';
-import { initializeFirestore, getFirestore, persistentLocalCache, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, limit, runTransaction } from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js';
+import { initializeFirestore, getFirestore, persistentLocalCache, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, limit, where, getDocs, setDoc, runTransaction } from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js';
 import { firebaseConfig } from './firebase-config.js';
 
 export const configured = !firebaseConfig.apiKey.startsWith('PUT');
@@ -20,12 +20,14 @@ export function watch(onData, onError) {
   const data = {}, stop = [];
   const listen = (name, q) => stop.push(onSnapshot(q, snap => {
     data[name] = snap.docs.map(d => ({ ...d.data(), id: d.id }));
-    if (data.products && data.sales && data.purchases && data.debts) onData(data);
+    if (data.products && data.sales && data.purchases && data.debts && data.trash && data.reports) onData(data);
   }, onError));
   listen('products', query(collection(db, 'products'), orderBy('name')));
-  // آخر 500 بس عشان منستهلكش الحصة المجانية
-  listen('sales', query(collection(db, 'sales'), orderBy('no', 'desc'), limit(500)));
-  listen('purchases', query(collection(db, 'purchases'), orderBy('no', 'desc'), limit(500)));
+  // آخر 300 فاتورة بس عشان منستهلكش الحصة المجانية
+  listen('sales', query(collection(db, 'sales'), orderBy('no', 'desc'), limit(300)));
+  listen('purchases', query(collection(db, 'purchases'), orderBy('no', 'desc'), limit(100)));
+  listen('trash', query(collection(db, 'sales'), where('deleted', '==', true)));
+  listen('reports', query(collection(db, 'reports'), orderBy('month', 'desc')));
   listen('debts', query(collection(db, 'debts'), orderBy('date')));
   return () => stop.forEach(s => s());
 }
@@ -101,14 +103,14 @@ export function cancelSale(no) {
   });
 }
 
-// سلة المهملات: الفاتورة بتتنقل ومش بتتمسح، وبعد كده بتتمسح أول شهر جديد
+// سلة المهملات: الفاتورة بتتنقل ومش بتتمسح، وبعد كده بتتمسح لوحدها بعد 7 أيام
 const saleRef = no => doc(db, 'sales', String(no));
 export const trashSale = no => updateDoc(saleRef(no), { deleted: true, deletedAt: new Date().toISOString() });
 export const restoreSale = no => updateDoc(saleRef(no), { deleted: false, deletedAt: null });
 export const purgeSale = no => deleteDoc(saleRef(no));
 export function emptyOldTrash(sales) {
-  const start = new Date(); start.setDate(1); start.setHours(0, 0, 0, 0);
-  return Promise.all(sales.filter(s => s.deleted && s.deletedAt && new Date(s.deletedAt) < start).map(s => deleteDoc(saleRef(s.no))));
+  const cutoff = Date.now() - 7 * 864e5;
+  return Promise.all(sales.filter(s => s.deleted && s.deletedAt && new Date(s.deletedAt).getTime() < cutoff).map(s => deleteDoc(saleRef(s.no))));
 }
 // الأجل
 export function addDebt(f) {
@@ -118,3 +120,16 @@ export function addDebt(f) {
   return addDoc(collection(db, 'debts'), { name, phone: text(f.phone), type: f.type === 'pay' ? 'pay' : 'debt', amount, note: text(f.note), date: new Date().toISOString() });
 }
 export const removeDebt = id => deleteDoc(doc(db, 'debts', id));
+
+// فواتير فترة معينة (بتتقرا مرة واحدة مش لحظي)
+export async function salesBetween(fromIso, toIso) {
+  const snap = await getDocs(query(collection(db, 'sales'), where('date', '>=', fromIso), where('date', '<', toIso), orderBy('date', 'desc')));
+  return snap.docs.map(d => ({ ...d.data(), id: d.id }));
+}
+
+export async function purchasesBetween(fromIso, toIso) {
+  const snap = await getDocs(query(collection(db, 'purchases'), where('date', '>=', fromIso), where('date', '<', toIso), orderBy('date', 'desc')));
+  return snap.docs.map(d => d.data());
+}
+// تقرير الشهر بيتحفظ لوحده (id = السنة-الشهر) ومبيتمسحش
+export const saveReport = r => setDoc(doc(db, 'reports', r.month), r);
