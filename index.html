@@ -38,16 +38,9 @@ dialog::backdrop{background:rgba(0,0,0,.7)}
 </head>
 <body>
 <div class="wrap">
-  <form id="login" class="panel" style="max-width:360px;margin:15vh auto">
-    <img src="logo.svg" alt="" width="84" height="84"><h2>علي أنور</h2>
-    <p class="muted" id="note"></p>
-    <input id="email" type="email" aria-label="الإيميل" placeholder="الإيميل" required autocomplete="username" style="margin-bottom:10px">
-    <input id="pass" type="password" aria-label="الباسورد" placeholder="الباسورد" required autocomplete="current-password">
-    <button style="margin-top:10px;width:100%">ادخل</button>
-  </form>
 
   <div id="app" hidden>
-    <header class="bar"><div class="row brand"><img src="logo.svg" alt="" width="42" height="42"><b>علي أنور</b></div><div class="row"><nav class="row" id="tabs"></nav><button class="small ghost" id="logout">خروج</button></div></header>
+    <header class="bar"><div class="row brand"><img src="logo.svg" alt="" width="42" height="42"><b>علي أنور</b></div><div class="row"><nav class="row" id="tabs"></nav></div></header>
     <div class="stats" id="stats"></div>
 
     <main id="t-sale" class="pos">
@@ -268,25 +261,14 @@ $('#product').onreset = e => { e.target.elements.id.value = ''; e.target.element
 $('#print').onclick = () => print();
 $('#close').onclick = () => $('#dlg').close();
 $('#word').onclick = () => download(`invoice-${shownSale.no}.doc`, `<html dir="rtl"><head><meta charset="utf-8"></head><body style="font-family:Arial">${$('#invoice').innerHTML.replace(/<p class="logo-line"[\s\S]*?<\/p>/, '')}</body></html>`, 'application/msword');
-$('#login').onsubmit = async e => {
-  e.preventDefault();
-  try { await store.login($('#email').value, $('#pass').value); $('#pass').value = ''; }
-  catch { toast('الإيميل أو الباسورد غلط'); }
-};
-$('#logout').onclick = () => store.logout();
-if (!store.configured) $('#note').textContent = 'لسه محتاج تحط بيانات Firebase في ملف firebase-config.js';
-store.onUser(user => {
-  stop?.();
-  $('#app').hidden = true; $('#login').hidden = false;
-  if (!user) return;
-  stop = store.watch(data => {
-    D = data;
-    // لو صنف اتمسح أو كميته قلت من جهاز تاني
-    for (const id in cart) { const p = prod(id); if (!p || !p.qty) delete cart[id]; else cart[id] = Math.min(cart[id], p.qty); }
-    $('#login').hidden = true; $('#app').hidden = false;
-    render();
-  }, () => { $('#note').textContent = 'الحساب ده مش متضاف في staff. الـ UID بتاعه: ' + user.uid; });
-});
+if (!store.configured) toast('لسه محتاج تحط بيانات Firebase في ملف firebase-config.js');
+store.watch(data => {
+  D = data;
+  // لو صنف اتمسح أو كميته قلت من جهاز تاني
+  for (const id in cart) { const p = prod(id); if (!p || !p.qty) delete cart[id]; else cart[id] = Math.min(cart[id], p.qty); }
+  $('#app').hidden = false;
+  render();
+}, () => toast('مش قادر أقرا البيانات. راجع قواعد Firestore'));
 </script>
 </body>
 </html>
