@@ -1,13 +1,15 @@
 // كل التعامل مع Firebase هنا
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js';
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js';
-import { initializeFirestore, persistentLocalCache, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, limit, runTransaction } from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js';
+import { initializeFirestore, getFirestore, persistentLocalCache, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, limit, runTransaction } from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js';
 import { firebaseConfig } from './firebase-config.js';
 
 export const configured = !firebaseConfig.apiKey.startsWith('PUT');
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
-const db = initializeFirestore(app, { localCache: persistentLocalCache() });
+let db;
+try { db = initializeFirestore(app, { localCache: persistentLocalCache() }); }
+catch { db = getFirestore(app); }
 
 export const login = (email, pass) => signInWithEmailAndPassword(auth, email, pass);
 export const logout = () => signOut(auth);
@@ -18,12 +20,13 @@ export function watch(onData, onError) {
   const data = {}, stop = [];
   const listen = (name, q) => stop.push(onSnapshot(q, snap => {
     data[name] = snap.docs.map(d => ({ ...d.data(), id: d.id }));
-    if (data.products && data.sales && data.purchases) onData(data);
+    if (data.products && data.sales && data.purchases && data.debts) onData(data);
   }, onError));
   listen('products', query(collection(db, 'products'), orderBy('name')));
   // آخر 500 بس عشان منستهلكش الحصة المجانية
   listen('sales', query(collection(db, 'sales'), orderBy('no', 'desc'), limit(500)));
   listen('purchases', query(collection(db, 'purchases'), orderBy('no', 'desc'), limit(500)));
+  listen('debts', query(collection(db, 'debts'), orderBy('date')));
   return () => stop.forEach(s => s());
 }
 
@@ -97,3 +100,21 @@ export function cancelSale(no) {
     t.update(ref, { cancelled: true });
   });
 }
+
+// سلة المهملات: الفاتورة بتتنقل ومش بتتمسح، وبعد كده بتتمسح أول شهر جديد
+const saleRef = no => doc(db, 'sales', String(no));
+export const trashSale = no => updateDoc(saleRef(no), { deleted: true, deletedAt: new Date().toISOString() });
+export const restoreSale = no => updateDoc(saleRef(no), { deleted: false, deletedAt: null });
+export const purgeSale = no => deleteDoc(saleRef(no));
+export function emptyOldTrash(sales) {
+  const start = new Date(); start.setDate(1); start.setHours(0, 0, 0, 0);
+  return Promise.all(sales.filter(s => s.deleted && s.deletedAt && new Date(s.deletedAt) < start).map(s => deleteDoc(saleRef(s.no))));
+}
+// الأجل
+export function addDebt(f) {
+  const name = text(f.name);
+  if (!name) throw new Error('اكتب اسم الزبون');
+  const amount = num(f.amount, 'المبلغ', { min: 0.01 });
+  return addDoc(collection(db, 'debts'), { name, phone: text(f.phone), type: f.type === 'pay' ? 'pay' : 'debt', amount, note: text(f.note), date: new Date().toISOString() });
+}
+export const removeDebt = id => deleteDoc(doc(db, 'debts', id));
