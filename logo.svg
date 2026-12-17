@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<circle cx="50" cy="50" r="40" fill="none" stroke="#ff7426" stroke-width="12" stroke-dasharray="10.5 5.2"/>
+<circle cx="50" cy="50" r="36" fill="#ff7426"/>
+<circle cx="50" cy="50" r="28" fill="#1a0f0a"/>
+<text x="50" y="59" text-anchor="middle" font-family="Tahoma,Arial,sans-serif" font-size="25" font-weight="bold" fill="#fbf1e6" direction="rtl">ع أ</text>
+</svg>

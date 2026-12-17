@@ -1,0 +1,39 @@
+:root{--bg:#0e0806;--card:#1c120d;--line:#3a2a21;--fg:#fbf1e6;--muted:#b5a296;--cream:#fbf1e6;--ink:#1a0f0a;--orange:#ff7426;color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.7 Alexandria,Cairo,Tahoma,sans-serif}
+.wrap{max-width:1180px;margin:auto;padding:16px}
+h1,h2,h3{line-height:1.3;margin:0 0 12px}
+h2{font-size:clamp(24px,4vw,40px);font-weight:500}
+em{font-style:normal;color:var(--orange)}
+button,input,select{font:inherit;color:inherit}
+input,select{background:#120b08;border:1px solid var(--line);border-radius:12px;padding:9px 14px;width:100%;min-width:0}
+button{border:0;border-radius:99px;padding:9px 20px;background:var(--orange);color:var(--ink);font-weight:600;cursor:pointer}
+button.ghost{background:transparent;border:1px solid var(--line);color:var(--fg)}
+button.small{padding:3px 12px;font-size:13px}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--cream);outline-offset:2px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px;min-width:0}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:right}
+th{background:#2a1a11;font-weight:600}
+.muted{color:var(--muted)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.toast{position:fixed;bottom:16px;inset-inline:16px;margin:auto;max-width:420px;background:var(--cream);color:var(--ink);padding:12px 18px;border-radius:14px;text-align:center;z-index:9}
+
+/* ستايل زجاجي "مائي" */
+body{min-height:100vh;background:#0e0806}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:radial-gradient(42% 38% at 85% 8%,#ff7a1f,transparent 70%),radial-gradient(38% 42% at 8% 55%,#c2410c,transparent 70%),radial-gradient(45% 35% at 65% 100%,#ffb347aa,transparent 70%),radial-gradient(25% 25% at 40% 30%,#7c2d92aa,transparent 70%)}
+.panel,.bar,.pick button,nav button,button.ghost{background:linear-gradient(135deg,rgba(255,255,255,.16),rgba(255,255,255,.04) 45%,rgba(255,255,255,.09));border:1px solid rgba(255,255,255,.2);box-shadow:inset 0 1px 1px rgba(255,255,255,.45),inset 0 -1px 1px rgba(255,255,255,.12),0 8px 28px rgba(0,0,0,.28);-webkit-backdrop-filter:blur(18px) saturate(180%);backdrop-filter:blur(18px) saturate(180%)}
+.panel{border-radius:28px}
+.pick button{box-shadow:inset 0 1px 1px rgba(255,255,255,.3);-webkit-backdrop-filter:none;backdrop-filter:none}
+input,select{background:rgba(0,0,0,.28);border-color:rgba(255,255,255,.18);border-radius:99px}
+select option{background:#1c120d}
+th,td{border-color:rgba(255,255,255,.14)}
+th{background:rgba(255,255,255,.1)}
+button{transition:transform .15s}
+button:active:not(:disabled){transform:scale(.95)}
+.muted{color:#d8c6ba}
+@media(prefers-reduced-motion:reduce){button{transition:none}}

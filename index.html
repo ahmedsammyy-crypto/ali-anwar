@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>علي أنور لقطع الغيار</title>
+<link rel="icon" href="logo.svg">
+<link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+nav button{background:transparent;color:var(--fg);border:1px solid var(--line)}
+nav button[aria-current=true]{background:var(--orange);color:var(--ink)}
+.pos{display:grid;grid-template-columns:1fr 1.3fr;gap:14px}
+.pick{max-height:60vh;overflow:auto;display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.pick button{display:flex;justify-content:space-between;gap:10px;background:#120b08;color:var(--fg);border-radius:12px;text-align:right;font-weight:400}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:14px 0}
+.stats .panel:first-child{background:var(--cream);color:var(--ink)}
+.stats b{display:block;font-size:28px}
+.low{color:#ffb020;font-weight:600}
+.void td{text-decoration:line-through;opacity:.5}
+td input{width:80px;padding:3px 8px}
+dialog{background:#fff;color:#111;border:0;border-radius:14px;width:min(640px,94vw);padding:20px}
+dialog::backdrop{background:rgba(0,0,0,.7)}
+#invoice th,#invoice td{border:1px solid #555;color:#111;background:none;white-space:normal}
+#invoice th{background:#eee}
+@media(max-width:800px){.pos{grid-template-columns:1fr}}
+@media print{
+  body{background:#fff}
+  body::before{display:none}
+  dialog{backdrop-filter:none;box-shadow:none}
+  body>.wrap,.toast,.noprint{display:none!important}
+  dialog{position:static;width:100%;max-width:none;max-height:none;padding:0}
+}
+.bar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;position:sticky;top:8px;z-index:5;padding:10px 14px;border-radius:99px}
+.brand b{font-size:20px}
+#login{text-align:center}
+@media(max-width:700px){.bar{position:static;border-radius:24px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <form id="login" class="panel" style="max-width:360px;margin:15vh auto">
+    <img src="logo.svg" alt="" width="84" height="84"><h2>علي أنور</h2>
+    <p class="muted" id="note"></p>
+    <input id="email" type="email" aria-label="الإيميل" placeholder="الإيميل" required autocomplete="username" style="margin-bottom:10px">
+    <input id="pass" type="password" aria-label="الباسورد" placeholder="الباسورد" required autocomplete="current-password">
+    <button style="margin-top:10px;width:100%">ادخل</button>
+  </form>
+
+  <div id="app" hidden>
+    <header class="bar"><div class="row brand"><img src="logo.svg" alt="" width="42" height="42"><b>علي أنور</b></div><div class="row"><nav class="row" id="tabs"></nav><button class="small ghost" id="logout">خروج</button></div></header>
+    <div class="stats" id="stats"></div>
+
+    <main id="t-sale" class="pos">
+      <div class="panel">
+        <input id="q" type="search" placeholder="دوّر على صنف" aria-label="بحث عن صنف">
+        <div class="pick" id="pick"></div>
+      </div>
+      <div class="panel">
+        <h3>فاتورة جديدة</h3>
+        <div id="cart"></div>
+        <div class="grid" style="margin-top:12px">
+          <label>اسم الزبون<input id="customer"></label>
+          <label>موبايله<input id="phone" inputmode="tel"></label>
+          <label>الخصم (ج)<input id="discount" type="number" min="0" step="0.01" value="0"></label>
+        </div>
+        <div class="row" style="margin-top:12px;justify-content:space-between">
+          <h2 id="total" style="margin:0">0 ج</h2>
+          <div class="row"><button class="ghost" id="clear">فضّي</button><button id="checkout">بيع واطبع الفاتورة</button></div>
+        </div>
+      </div>
+    </main>
+
+    <main id="t-buy" hidden>
+      <form id="buy" class="panel grid">
+        <label>الصنف<select name="id" required></select></label>
+        <label>الكمية<input name="qty" type="number" min="1" required></label>
+        <label>سعر شرا القطعة<input name="cost" type="number" min="0" step="0.01" required></label>
+        <label>المورد<input name="supplier"></label>
+        <button>سجّل الشرا</button>
+      </form>
+      <div class="panel" style="margin-top:14px"><div class="row" style="justify-content:space-between"><h3>المشتريات</h3><button class="small ghost" data-export="buys">نزّل Excel</button></div><div class="scroll" id="buys"></div></div>
+    </main>
+
+    <main id="t-stock" hidden>
+      <form id="product" class="panel grid">
+        <input type="hidden" name="id">
+        <label>اسم الصنف<input name="name" required></label>
+        <label>العربية<input name="car"></label>
+        <label>القسم<input name="category"></label>
+        <label>سعر الشرا<input name="cost" type="number" min="0" step="0.01" required></label>
+        <label>سعر البيع<input name="price" type="number" min="0" step="0.01" required></label>
+        <label>الكمية الحالية<input name="qty" type="number" min="0" value="0" required></label>
+        <label>نبهني لما يوصل<input name="min" type="number" min="0" value="3" required></label>
+        <div class="row"><button>احفظ الصنف</button><button type="reset" class="ghost">صنف جديد</button></div>
+      </form>
+      <div class="panel" style="margin-top:14px"><div class="row" style="justify-content:space-between"><h3>المخزن</h3><button class="small ghost" data-export="stock">نزّل Excel</button></div><div class="scroll" id="stock"></div></div>
+    </main>
+
+    <main id="t-log" class="panel" hidden><div class="row" style="justify-content:space-between"><h3>الفواتير</h3><button class="small ghost" data-export="log">نزّل Excel</button></div><div class="scroll" id="log"></div></main>
+  </div>
+</div>
+
+<dialog id="dlg">
+  <div id="invoice"></div>
+  <div class="row noprint" style="margin-top:16px">
+    <button id="print">اطبع أو احفظ PDF</button>
+    <button id="word">نزّل Word</button>
+    <button class="ghost" id="close" style="color:#111">اقفل</button>
+  </div>
+</dialog>
+
+<script type="module">
+import * as store from './db.js';
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const egp = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ج';
+let toastTimer;
+function toast(msg) {
+  let t = $('.toast');
+  if (!t) { t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); document.body.append(t); }
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 3500);
+}
+let D, stop, cart = {}, shownSale = null, busy = false;
+const TABS = { sale: 'الكاشير', buy: 'المشتريات', stock: 'المخزن', log: 'الفواتير' };
+let tab = 'sale';
+const when = iso => new Date(iso).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' });
+const day = d => new Date(d).toDateString();
+const table = (head, rows) => rows.length ? `<table><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${rows.join('')}</table>` : '<p class="muted">لسه مفيش حاجة هنا.</p>';
+const prod = id => D.products.find(p => p.id == id);
+
+function render() {
+  $('#tabs').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-tab="${k}" aria-current="${k === tab}">${v}</button>`).join('');
+  for (const k in TABS) $('#t-' + k).hidden = k !== tab;
+
+  const today = D.sales.filter(s => !s.cancelled && day(s.date) === day(Date.now()));
+  const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
+  $('#stats').innerHTML = [
+    ['مبيعات النهارده', egp(sum(today, s => s.total))],
+    ['مكسب النهارده', egp(sum(today, s => s.profit))],
+    ['مشتريات النهارده', egp(sum(D.purchases.filter(p => day(p.date) === day(Date.now())), p => p.total))],
+    ['أصناف قربت تخلص', D.products.filter(p => p.qty <= p.min).length],
+  ].map(([k, v]) => `<div class="panel">${k}<b>${v}</b></div>`).join('');
+
+  renderPick(); renderCart();
+
+  const sel = $('#buy select'), keep = sel.value;
+  sel.innerHTML = '<option value="">اختار الصنف</option>' + D.products.map(p => `<option value="${p.id}">${esc(p.name)} - ${esc(p.car)}</option>`).join('');
+  sel.value = keep;
+
+  $('#buys').innerHTML = table(['رقم', 'التاريخ', 'المورد', 'الصنف', 'الكمية', 'سعر القطعة', 'الإجمالي'],
+    [...D.purchases].reverse().map(p => `<tr><td>${p.no}</td><td>${when(p.date)}</td><td>${esc(p.supplier)}</td><td>${esc(p.name)}</td><td>${p.qty}</td><td>${egp(p.cost)}</td><td>${egp(p.total)}</td></tr>`));
+  $('#stock').innerHTML = table(['الصنف', 'العربية', 'القسم', 'الشرا', 'البيع', 'الكمية', ''],
+    D.products.map(p => `<tr><td>${esc(p.name)}</td><td>${esc(p.car)}</td><td>${esc(p.category)}</td><td>${egp(p.cost)}</td><td>${egp(p.price)}</td><td class="${p.qty <= p.min ? 'low' : ''}">${p.qty}${p.qty <= p.min ? ' (قرب يخلص)' : ''}</td><td><button class="small ghost" data-edit="${p.id}">عدّل</button> <button class="small ghost" data-remove="${p.id}">امسح</button></td></tr>`));
+  $('#log').innerHTML = table(['فاتورة', 'التاريخ', 'الزبون', 'الإجمالي', 'المكسب', ''],
+    [...D.sales].reverse().map(s => `<tr class="${s.cancelled ? 'void' : ''}"><td>${s.no}</td><td>${when(s.date)}</td><td>${esc(s.customer || 'زبون نقدي')}</td><td>${egp(s.total)}</td><td>${egp(s.profit)}</td><td><button class="small ghost" data-show="${s.no}">اعرض</button> ${s.cancelled ? '' : `<button class="small ghost" data-cancel="${s.no}">مرتجع</button>`}</td></tr>`));
+}
+function renderPick() {
+  const q = $('#q').value.trim();
+  $('#pick').innerHTML = D.products.filter(p => (p.name + ' ' + p.car + ' ' + p.category).includes(q))
+    .map(p => `<button data-add="${p.id}" ${p.qty ? '' : 'disabled'}><span>${esc(p.name)}<br><small class="muted">${esc(p.car)} · متاح ${p.qty}</small></span><span>${egp(p.price)}</span></button>`).join('') || '<p class="muted">مفيش صنف بالاسم ده.</p>';
+}
+function totals() {
+  const sub = Object.entries(cart).reduce((s, [id, q]) => s + prod(id).price * q, 0);
+  $('#total').textContent = egp(Math.max(0, sub - (Number($('#discount').value) || 0)));
+}
+function renderCart() {
+  $('#cart').innerHTML = `<div class="scroll">${table(['الصنف', 'الكمية', 'السعر', 'الإجمالي', ''],
+    Object.entries(cart).map(([id, q]) => { const p = prod(id); return `<tr><td>${esc(p.name)}</td><td><input type="number" min="1" max="${p.qty}" value="${q}" data-qty="${id}" aria-label="الكمية"></td><td>${egp(p.price)}</td><td>${egp(p.price * q)}</td><td><button class="small ghost" data-del="${id}">شيل</button></td></tr>`; }))}</div>`;
+  totals();
+}
+function resetCart() {
+  cart = {};
+  $('#customer').value = $('#phone').value = ''; $('#discount').value = 0;
+}
+function showInvoice(s) {
+  shownSale = s;
+  const cell = 'style="border:1px solid #555;padding:6px"';
+  $('#invoice').innerHTML = `<p class="logo-line" style="text-align:center;margin:0"><img src="logo.svg" alt="" width="70" height="70"></p>
+    <h2 style="text-align:center">علي أنور لقطع غيار العربيات</h2>
+    <p>فاتورة رقم: <b>${s.no}</b>${s.cancelled ? ' <b>(ملغية / مرتجع)</b>' : ''}<br>التاريخ: ${when(s.date)}<br>الزبون: ${esc(s.customer || 'زبون نقدي')} ${esc(s.phone)}</p>
+    <table width="100%" style="border-collapse:collapse"><tr>${['م', 'الصنف', 'العربية', 'الكمية', 'السعر', 'الإجمالي'].map(h => `<th ${cell}>${h}</th>`).join('')}</tr>
+    ${s.items.map((i, n) => `<tr>${[n + 1, esc(i.name), esc(i.car), i.qty, egp(i.price), egp(i.total)].map(v => `<td ${cell}>${v}</td>`).join('')}</tr>`).join('')}
+    <tr><td colspan="5" ${cell}>المجموع</td><td ${cell}>${egp(s.subtotal)}</td></tr>
+    <tr><td colspan="5" ${cell}>الخصم</td><td ${cell}>${egp(s.discount)}</td></tr>
+    <tr><th colspan="5" ${cell}>المطلوب</th><th ${cell}>${egp(s.total)}</th></tr></table>
+    <p style="text-align:center">شكراً لزيارتكم</p>`;
+  $('#dlg').showModal();
+}
+function download(name, content, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff', content], { type }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+// ملف CSV بيفتح في Excel
+function exportCsv(kind) {
+  const data = {
+    buys: [['رقم', 'التاريخ', 'المورد', 'الصنف', 'الكمية', 'سعر القطعة', 'الإجمالي'], ...D.purchases.map(p => [p.no, when(p.date), p.supplier, p.name, p.qty, p.cost, p.total])],
+    stock: [['الصنف', 'العربية', 'القسم', 'سعر الشرا', 'سعر البيع', 'الكمية'], ...D.products.map(p => [p.name, p.car, p.category, p.cost, p.price, p.qty])],
+    log: [['فاتورة', 'التاريخ', 'الزبون', 'الأصناف', 'الخصم', 'الإجمالي', 'المكسب', 'الحالة'], ...D.sales.map(s => [s.no, when(s.date), s.customer, s.items.map(i => `${i.qty} × ${i.name}`).join(' + '), s.discount, s.total, s.profit, s.cancelled ? 'ملغية' : 'تمت'])],
+  }[kind];
+  const cell = v => { let t = String(v); if (typeof v === 'string' && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
+  download(kind + '.csv', data.map(r => r.map(cell).join(',')).join('\r\n'), 'text/csv;charset=utf-8');
+}
+// أي عملية بتتسجل: تمنع الضغط مرتين وتظهر الخطأ
+async function act(job, msg) {
+  if (busy) return;
+  if (!navigator.onLine) return toast('مفيش نت، اتأكد من الاتصال وجرب تاني');
+  busy = true;
+  try { const r = await job(); if (msg) toast(msg); return r ?? true; }
+  catch (e) { toast(e.message); }
+  finally { busy = false; }
+}
+function add(id, q = 1) {
+  const p = prod(id);
+  const next = (cart[id] || 0) + q;
+  if (next > p.qty) return toast(`المتاح من "${p.name}" ${p.qty} بس`);
+  cart[id] = next;
+}
+
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.tab) { tab = d.tab; render(); }
+  if (d.add) { add(d.add); renderCart(); }
+  if (d.del) { delete cart[d.del]; renderCart(); }
+  if (d.export) exportCsv(d.export);
+  if (d.show) showInvoice(D.sales.find(s => s.no == d.show));
+  if (d.cancel && b.dataset.sure) act(() => store.cancelSale(d.cancel), 'اتعمل مرتجع والقطع رجعت المخزن');
+  if (d.remove && b.dataset.sure) act(() => store.removeProduct(d.remove), 'اتمسح الصنف');
+  // المسح والمرتجع محتاجين ضغطتين
+  if ((d.cancel || d.remove) && !d.sure) { b.dataset.sure = '1'; b.textContent = 'متأكد؟'; }
+  if (d.edit) {
+    const p = prod(d.edit), f = $('#product');
+    for (const k of ['id', 'name', 'car', 'category', 'cost', 'price', 'qty', 'min']) f.elements[k].value = p[k];
+    f.elements.qty.disabled = true; // الكمية بتتغير بالبيع والشرا بس
+    f.scrollIntoView({ behavior: 'smooth' });
+  }
+});
+$('#cart').onchange = e => {
+  const id = e.target.dataset.qty;
+  if (!id) return;
+  const q = Math.floor(Number(e.target.value));
+  cart[id] = Math.min(Math.max(q || 1, 1), prod(id).qty);
+  renderCart();
+};
+$('#q').oninput = renderPick;
+$('#discount').oninput = totals;
+$('#clear').onclick = () => { resetCart(); renderCart(); };
+$('#checkout').onclick = async () => {
+  const items = Object.entries(cart).map(([id, qty]) => ({ id, qty }));
+  const sale = await act(() => store.sell({ items, customer: $('#customer').value, phone: $('#phone').value, discount: $('#discount').value }));
+  if (sale) { resetCart(); renderCart(); showInvoice(sale); }
+};
+$('#buy').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  if (await act(() => store.purchase(Object.fromEntries(new FormData(f))), 'اتسجل الشرا وزاد المخزن')) f.reset();
+};
+$('#product').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  if (await act(() => store.saveProduct(Object.fromEntries(new FormData(f))), 'اتحفظ الصنف')) f.reset();
+};
+$('#product').onreset = e => { e.target.elements.id.value = ''; e.target.elements.qty.disabled = false; };
+$('#print').onclick = () => print();
+$('#close').onclick = () => $('#dlg').close();
+$('#word').onclick = () => download(`invoice-${shownSale.no}.doc`, `<html dir="rtl"><head><meta charset="utf-8"></head><body style="font-family:Arial">${$('#invoice').innerHTML.replace(/<p class="logo-line"[\s\S]*?<\/p>/, '')}</body></html>`, 'application/msword');
+$('#login').onsubmit = async e => {
+  e.preventDefault();
+  try { await store.login($('#email').value, $('#pass').value); $('#pass').value = ''; }
+  catch { toast('الإيميل أو الباسورد غلط'); }
+};
+$('#logout').onclick = () => store.logout();
+if (!store.configured) $('#note').textContent = 'لسه محتاج تحط بيانات Firebase في ملف firebase-config.js';
+store.onUser(user => {
+  stop?.();
+  $('#app').hidden = true; $('#login').hidden = false;
+  if (!user) return;
+  stop = store.watch(data => {
+    D = data;
+    // لو صنف اتمسح أو كميته قلت من جهاز تاني
+    for (const id in cart) { const p = prod(id); if (!p || !p.qty) delete cart[id]; else cart[id] = Math.min(cart[id], p.qty); }
+    $('#login').hidden = true; $('#app').hidden = false;
+    render();
+  }, () => { $('#note').textContent = 'الحساب ده مش متضاف في staff. الـ UID بتاعه: ' + user.uid; });
+});
+</script>
+</body>
+</html>

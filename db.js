@@ -1,0 +1,99 @@
+// كل التعامل مع Firebase هنا
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js';
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js';
+import { initializeFirestore, persistentLocalCache, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, limit, runTransaction } from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js';
+import { firebaseConfig } from './firebase-config.js';
+
+export const configured = !firebaseConfig.apiKey.startsWith('PUT');
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = initializeFirestore(app, { localCache: persistentLocalCache() });
+
+export const login = (email, pass) => signInWithEmailAndPassword(auth, email, pass);
+export const logout = () => signOut(auth);
+export const onUser = f => onAuthStateChanged(auth, f);
+
+// تحديث مباشر: أي تغيير من أي جهاز بيظهر على طول
+export function watch(onData, onError) {
+  const data = {}, stop = [];
+  const listen = (name, q) => stop.push(onSnapshot(q, snap => {
+    data[name] = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+    if (data.products && data.sales && data.purchases) onData(data);
+  }, onError));
+  listen('products', query(collection(db, 'products'), orderBy('name')));
+  // آخر 500 بس عشان منستهلكش الحصة المجانية
+  listen('sales', query(collection(db, 'sales'), orderBy('no', 'desc'), limit(500)));
+  listen('purchases', query(collection(db, 'purchases'), orderBy('no', 'desc'), limit(500)));
+  return () => stop.forEach(s => s());
+}
+
+const money = n => Math.round(n * 100) / 100;
+const text = v => String(v ?? '').trim().slice(0, 80);
+function num(v, label, { min = 0, int = false } = {}) {
+  const n = Number(v);
+  if (v === '' || !Number.isFinite(n) || n < min || n > 1e9 || (int && !Number.isInteger(n))) throw new Error('قيمة غلط: ' + label);
+  return int ? n : money(n);
+}
+const counters = () => doc(db, 'meta', 'counters');
+const productRef = id => doc(db, 'products', id);
+
+export async function saveProduct(f) {
+  const d = {
+    name: text(f.name), car: text(f.car), category: text(f.category) || 'متنوع',
+    cost: num(f.cost, 'سعر الشرا'), price: num(f.price, 'سعر البيع'), min: num(f.min, 'حد التنبيه', { int: true }),
+  };
+  if (!d.name) throw new Error('اكتب اسم الصنف');
+  if (f.id) await updateDoc(productRef(f.id), d);
+  else await addDoc(collection(db, 'products'), { ...d, qty: num(f.qty, 'الكمية', { int: true }) });
+}
+export const removeProduct = id => deleteDoc(productRef(id));
+
+// العمليات دي "transaction": يا تتسجل كلها يا متتسجلش، حتى لو جهازين بيبيعوا في نفس الوقت
+export function purchase(f) {
+  const qty = num(f.qty, 'الكمية', { min: 1, int: true }), cost = num(f.cost, 'سعر الشرا');
+  return runTransaction(db, async t => {
+    const c = (await t.get(counters())).data() || {};
+    const snap = await t.get(productRef(f.id));
+    if (!snap.exists()) throw new Error('الصنف مش موجود');
+    const p = snap.data(), no = c.purchase || 1;
+    t.update(productRef(f.id), { qty: p.qty + qty, cost: money((p.cost * p.qty + cost * qty) / (p.qty + qty)) });
+    t.set(doc(db, 'purchases', String(no)), { no, date: new Date().toISOString(), supplier: text(f.supplier), name: p.name, qty, cost, total: money(cost * qty) });
+    t.set(counters(), { ...c, purchase: no + 1 });
+  });
+}
+export function sell({ items, customer, phone, discount }) {
+  if (!items.length) throw new Error('الفاتورة فاضية');
+  const off = num(discount || 0, 'الخصم');
+  return runTransaction(db, async t => {
+    const c = (await t.get(counters())).data() || {};
+    const found = [];
+    for (const i of items) {
+      const snap = await t.get(productRef(i.id));
+      if (!snap.exists()) throw new Error('فيه صنف اتمسح من المخزن');
+      const p = snap.data(), qty = num(i.qty, 'الكمية', { min: 1, int: true });
+      if (qty > p.qty) throw new Error(`المتاح من "${p.name}" ${p.qty} بس`);
+      found.push({ id: i.id, p, qty });
+    }
+    const lines = found.map(({ id, p, qty }) => ({ id, name: p.name, car: p.car, price: p.price, cost: p.cost, qty, total: money(p.price * qty) }));
+    const subtotal = money(lines.reduce((s, i) => s + i.total, 0));
+    if (off > subtotal) throw new Error('الخصم أكبر من الإجمالي');
+    const total = money(subtotal - off), no = c.sale || 1;
+    const sale = { no, date: new Date().toISOString(), customer: text(customer), phone: text(phone), items: lines, subtotal, discount: off, total,
+      profit: money(total - lines.reduce((s, i) => s + i.cost * i.qty, 0)), cancelled: false };
+    found.forEach(({ id, p, qty }) => t.update(productRef(id), { qty: p.qty - qty }));
+    t.set(doc(db, 'sales', String(no)), sale);
+    t.set(counters(), { ...c, sale: no + 1 });
+    return sale;
+  });
+}
+export function cancelSale(no) {
+  return runTransaction(db, async t => {
+    const ref = doc(db, 'sales', String(no));
+    const s = (await t.get(ref)).data();
+    if (!s || s.cancelled) throw new Error('الفاتورة مش موجودة أو ملغية');
+    const found = [];
+    for (const i of s.items) found.push({ i, snap: await t.get(productRef(i.id)) });
+    found.forEach(({ i, snap }) => { if (snap.exists()) t.update(productRef(i.id), { qty: snap.data().qty + i.qty }); });
+    t.update(ref, { cancelled: true });
+  });
+}
