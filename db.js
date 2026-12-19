@@ -51,7 +51,7 @@ export async function saveProduct(f) {
   };
   if (!d.name) throw new Error('اكتب اسم الصنف');
   if (f.id) await updateDoc(productRef(f.id), d);
-  else await addDoc(collection(db, 'products'), { ...d, qty: num(f.qty, 'الكمية', { int: true }) });
+  else await addDoc(collection(db, 'products'), { ...d, qty: num(f.qty, 'الكمية', { int: true }), addedAt: new Date().toISOString() });
 }
 export const removeProduct = id => deleteDoc(productRef(id));
 
@@ -63,7 +63,7 @@ export function purchase(f) {
     const snap = await t.get(productRef(f.id));
     if (!snap.exists()) throw new Error('الصنف مش موجود');
     const p = snap.data(), no = c.purchase || 1;
-    t.update(productRef(f.id), { qty: p.qty + qty, cost: money((p.cost * p.qty + cost * qty) / (p.qty + qty)) });
+    t.update(productRef(f.id), { lastStockAt: new Date().toISOString(), qty: p.qty + qty, cost: money((p.cost * p.qty + cost * qty) / (p.qty + qty)) });
     t.set(doc(db, 'purchases', String(no)), { no, date: new Date().toISOString(), supplier: text(f.supplier), name: p.name, qty, cost, total: money(cost * qty) });
     t.set(counters(), { ...c, purchase: no + 1 });
   });
