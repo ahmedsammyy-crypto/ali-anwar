@@ -20,13 +20,15 @@ export function watch(onData, onError) {
   const data = {}, stop = [];
   const listen = (name, q) => stop.push(onSnapshot(q, snap => {
     data[name] = snap.docs.map(d => ({ ...d.data(), id: d.id }));
-    if (data.products && data.sales && data.purchases && data.debts && data.trash && data.reports) onData(data);
+    if (data.products && data.sales && data.purchases && data.debts && data.trash && data.reports && data.shifts && data.expenses) onData(data);
   }, onError));
   listen('products', query(collection(db, 'products'), orderBy('name')));
   // آخر 300 فاتورة بس عشان منستهلكش الحصة المجانية
   listen('sales', query(collection(db, 'sales'), orderBy('no', 'desc'), limit(300)));
   listen('purchases', query(collection(db, 'purchases'), orderBy('no', 'desc'), limit(100)));
   listen('trash', query(collection(db, 'sales'), where('deleted', '==', true)));
+  listen('shifts', query(collection(db, 'shifts'), orderBy('openedAt', 'desc'), limit(60)));
+  listen('expenses', query(collection(db, 'expenses'), orderBy('date', 'desc'), limit(200)));
   listen('reports', query(collection(db, 'reports'), orderBy('month', 'desc')));
   listen('debts', query(collection(db, 'debts'), orderBy('date')));
   return () => stop.forEach(s => s());
@@ -117,7 +119,7 @@ export function addDebt(f) {
   const name = text(f.name);
   if (!name) throw new Error('اكتب اسم الزبون');
   const amount = num(f.amount, 'المبلغ', { min: 0.01 });
-  return addDoc(collection(db, 'debts'), { name, phone: text(f.phone), type: f.type === 'pay' ? 'pay' : 'debt', amount, note: text(f.note), date: new Date().toISOString() });
+  return addDoc(collection(db, 'debts'), { name, phone: text(f.phone), type: f.type === 'pay' ? 'pay' : 'debt', sale: f.sale || null, amount, note: text(f.note), date: new Date().toISOString() });
 }
 export const removeDebt = id => deleteDoc(doc(db, 'debts', id));
 
@@ -133,3 +135,23 @@ export async function purchasesBetween(fromIso, toIso) {
 }
 // تقرير الشهر بيتحفظ لوحده (id = السنة-الشهر) ومبيتمسحش
 export const saveReport = r => setDoc(doc(db, 'reports', r.month), r);
+
+// الورديات
+export function openShift(f) {
+  const by = text(f.by);
+  if (!by) throw new Error('اكتب اسم اللي فاتح الوردية');
+  const openingCash = num(f.cash, 'فلوس الدرج', { min: 0 });
+  const id = String(Date.now());
+  return setDoc(doc(db, 'shifts', id), { id, status: 'open', by, openedAt: new Date().toISOString(), openingCash });
+}
+export const closeShift = (id, rec) => updateDoc(doc(db, 'shifts', id), { ...rec, status: 'closed', closedAt: new Date().toISOString() });
+// المصاريف
+export function addExpense(f) {
+  const amount = num(f.amount, 'المبلغ', { min: 0.01 });
+  return addDoc(collection(db, 'expenses'), { cat: text(f.cat) || 'أخرى', amount, note: text(f.note), date: new Date().toISOString() });
+}
+export const removeExpense = id => deleteDoc(doc(db, 'expenses', id));
+export async function expensesBetween(fromIso, toIso) {
+  const snap = await getDocs(query(collection(db, 'expenses'), where('date', '>=', fromIso), where('date', '<', toIso), orderBy('date', 'desc')));
+  return snap.docs.map(d => d.data());
+}
