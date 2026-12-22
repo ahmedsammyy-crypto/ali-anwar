@@ -133,6 +133,12 @@ dialog::backdrop{background:rgba(0,0,0,.7)}
     <main id="t-buy" hidden>
       <form id="buy" class="panel grid">
         <label>الصنف<select name="id" required></select></label>
+        <div id="newitem" class="grid" hidden style="grid-column:1/-1">
+          <label>اسم الصنف الجديد<input name="n_name" maxlength="80"></label>
+          <label>العربية<input name="n_car" maxlength="80"></label>
+          <label>القسم<input name="n_cat" maxlength="30"></label>
+          <label>سعر البيع (ج)<input name="n_price" type="number" min="0.01" step="0.01"></label>
+        </div>
         <label>الكمية<input name="qty" type="number" min="1" required></label>
         <label>سعر شرا القطعة<input name="cost" type="number" min="0" step="0.01" required></label>
         <label>المورد<input name="supplier" list="suppliers" autocomplete="off"></label>
@@ -343,7 +349,7 @@ function render() {
   renderPick(); renderCart();
 
   const sel = $('#buy select'), keep = sel.value;
-  sel.innerHTML = '<option value="">اختار الصنف</option>' + D.products.map(p => `<option value="${p.id}">${esc(p.name)} - ${esc(p.car)}</option>`).join('');
+  sel.innerHTML = '<option value="">اختار الصنف</option><option value="__new">➕ صنف جديد مش في المخزن</option>' + D.products.map(p => `<option value="${p.id}">${esc(p.name)} - ${esc(p.car)}</option>`).join('');
   sel.value = keep;
 
   $('#buys').innerHTML = table(['رقم', 'التاريخ', 'المورد', 'الصنف', 'الكمية', 'سعر القطعة', 'الإجمالي'],
@@ -605,6 +611,17 @@ $('#buy').onsubmit = async e => {
   if (!(paid >= 0) || paid > total) return toast('اللي دفعته لازم يكون من صفر لحد ' + egp(total));
   if (owed > 0 && !supplier) return toast('اكتب اسم المورد عشان الباقي يتسجل عليك');
   if (owed > 0 && !ledger) return toast('ملف suppliers.js مش مرفوع، ارفعه الأول عشان الباقي يتسجل');
+  if (data.id === '__new') {
+    const nm = String(data.n_name ?? '').trim().slice(0, 80), car = String(data.n_car ?? '').trim().slice(0, 80);
+    if (!nm) return toast('اكتب اسم الصنف الجديد');
+    if (!(Number(data.n_price) > 0)) return toast('اكتب سعر بيع الصنف الجديد');
+    if (D.products.some(x => x.name.trim().toLowerCase() === nm.toLowerCase() && (x.car || '').trim().toLowerCase() === car.toLowerCase())) return toast('الصنف ده موجود في المخزن، اختاره من القايمة');
+    if (!(await act(() => store.saveProduct({ name: nm, car, category: data.n_cat, cost: data.cost, price: data.n_price, qty: 0, min: 3 })))) return;
+    const np = await waitForProduct(nm, car);
+    if (!np) return toast('الصنف اتضاف بس مقدرتش أكمل الشرا. اختاره من القايمة وسجل الشرا');
+    data.id = np.id;
+  }
+  for (const k of ['n_name', 'n_car', 'n_cat', 'n_price']) delete data[k];
   if (!(await act(() => store.purchase(data), 'اتسجل الشرا وزاد المخزن'))) return;
   const p = prod(data.id);
   f.reset(); updateBuyHint();
@@ -613,7 +630,16 @@ $('#buy').onsubmit = async e => {
     catch { toast(`الشرا اتسجل بس الباقي ${egp(owed)} ماتسجلش. سجّله من "سجّل عليّ" تحت`); }
   }
 };
+async function waitForProduct(name, car) {
+  for (let i = 0; i < 30; i++) {
+    const p = D.products.find(x => x.name === name && (x.car || '') === car);
+    if (p) return p;
+    await new Promise(r => setTimeout(r, 100));
+  }
+  return null;
+}
 function updateBuyHint() {
+  $('#newitem').hidden = $('#buy').elements.id.value !== '__new';
   const f = $('#buy'), total = r2(Number(f.elements.qty.value) * Number(f.elements.cost.value));
   const paid = f.elements.paid.value === '' ? total : Number(f.elements.paid.value);
   $('#buyhint').textContent = total > 0 ? `إجمالي الفاتورة ${egp(total)}${paid < total ? ` — الباقي عليك ${egp(r2(total - paid))}` : ''}` : '';
