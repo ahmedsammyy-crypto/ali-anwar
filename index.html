@@ -124,8 +124,7 @@ dialog::backdrop{background:rgba(0,0,0,.7)}
           <label>الخصم (ج)<input id="discount" type="number" min="0" step="0.01" value="0"></label>
         </div>
         <div class="row" style="margin-top:12px;justify-content:space-between">
-          <h2 id="total" style="marginhight
-:0">0 ج</h2>
+          <h2 id="total" style="margin:0">0 ج</h2>
           <div class="row"><button class="ghost" id="clear">فضّي</button><button id="checkout">بيع واطبع الفاتورة</button></div>
         </div>
       </div>
@@ -136,9 +135,24 @@ dialog::backdrop{background:rgba(0,0,0,.7)}
         <label>الصنف<select name="id" required></select></label>
         <label>الكمية<input name="qty" type="number" min="1" required></label>
         <label>سعر شرا القطعة<input name="cost" type="number" min="0" step="0.01" required></label>
-        <label>المورد<input name="supplier"></label>
+        <label>المورد<input name="supplier" list="suppliers" autocomplete="off"></label>
+        <label>دفعت كام (ج)<input name="paid" type="number" min="0" step="0.01" placeholder="سيبه فاضي لو دفعت كله"></label>
+        <p class="muted" id="buyhint" style="grid-column:1/-1;margin:0"></p>
         <button>سجّل الشرا</button>
       </form>
+      <datalist id="suppliers"></datalist>
+      <div class="panel" style="margin-top:14px">
+        <h3>عليك للموردين</h3>
+        <p class="muted" style="margin-top:0">لو نزلت بضاعة ودفعت جزء، الباقي بيتسجل هنا لوحده. وتقدر تسجل دين قديم أو سداد من الفورم.</p>
+        <form id="sup" class="grid">
+          <label>المورد<input name="supplier" list="suppliers" autocomplete="off" required></label>
+          <label>المبلغ (ج)<input name="amount" type="number" min="0.01" step="0.01" required></label>
+          <label>ملاحظة<input name="note"></label>
+          <div class="row"><button type="button" data-sup="debt">سجّل عليّ</button><button type="button" class="ghost" data-sup="pay">سدّدت</button></div>
+        </form>
+        <div class="scroll" id="supbal" style="margin-top:12px"></div>
+      </div>
+      <div class="panel" style="margin-top:14px"><h3>آخر عمليات الموردين</h3><div class="scroll" id="suplog"></div></div>
       <div class="panel" style="margin-top:14px"><div class="row" style="justify-content:space-between"><h3>المشتريات</h3><button class="small ghost" data-export="buys">نزّل Excel</button></div><div class="scroll" id="buys"></div></div>
     </main>
 
@@ -258,6 +272,7 @@ let per = { key: 'today', label: 'النهارده', S: null, P: null };
 let unlocked = false;
 try { unlocked = sessionStorage.getItem('ok') === '1'; } catch { /* مفيش تخزين */ }
 let D = { products: [], sales: [], purchases: [], debts: [], trash: [], reports: [], shifts: [], expenses: [] }, stop, trashed = false, cart = {}, shownSale = null, busy = false;
+let L = [], ledger = null; // حساب الموردين
 const TABS = { sale: 'الكاشير', buy: 'المشتريات', stock: 'المخزن', log: 'الفواتير', debt: 'الأجل', report: 'الشهر', shift: 'الوردية', exp: 'المصاريف' };
 let tab = 'sale';
 const when = iso => new Date(iso).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' });
@@ -270,7 +285,7 @@ const stockValue = () => D.products.reduce((a, p) => ({ cost: a.cost + p.cost * 
 const lastBackup = () => { try { return localStorage.getItem('lastBackup'); } catch { return null; } };
 function backup() {
   const stamp = new Date().toISOString();
-  const file = { app: 'ali-anwar', savedAt: stamp, ...D };
+  const file = { app: 'ali-anwar', savedAt: stamp, ...D, supplierLedger: L };
   download(`backup-${stamp.slice(0, 10)}-${stamp.slice(11, 16).replace(':', '')}.json`, JSON.stringify(file, null, 1), 'application/json');
   try { localStorage.setItem('lastBackup', stamp); } catch { /* مفيش تخزين */ }
   $('#bknote').textContent = 'آخر نسخة احتياطية: ' + when(stamp);
@@ -284,6 +299,26 @@ function balances() {
     if (e.type === 'pay') b.paid += e.amount; else b.debt += e.amount;
   }
   return Object.values(bal).map(b => ({ ...b, left: Math.round((b.debt - b.paid) * 100) / 100 }));
+}
+const r2 = n => Math.round(n * 100) / 100;
+const needLedger = () => { if (!ledger) throw new Error('ملف suppliers.js مش مرفوع أو لسه بيحمّل'); return ledger; };
+const supKey = n => String(n).trim().toLowerCase();
+function supBalances() {
+  const bal = {};
+  for (const e of L) {
+    const b = bal[supKey(e.supplier)] = bal[supKey(e.supplier)] || { name: e.supplier, debt: 0, paid: 0 };
+    if (e.type === 'pay') b.paid += e.amount; else b.debt += e.amount;
+  }
+  return Object.values(bal).map(b => ({ ...b, left: r2(b.debt - b.paid) }));
+}
+function renderSuppliers() {
+  const names = new Map();
+  for (const n of [...D.purchases.map(p => p.supplier), ...L.map(e => e.supplier)]) if (n && n.trim()) names.set(supKey(n), n.trim());
+  $('#suppliers').innerHTML = [...names.values()].map(n => `<option value="${esc(n)}">`).join('');
+  $('#supbal').innerHTML = table(['المورد', 'عليك', 'سدّدت', 'المتبقي', ''],
+    supBalances().sort((a, b) => b.left - a.left).map(b => `<tr><td>${esc(b.name)}</td><td>${egp(b.debt)}</td><td>${egp(b.paid)}</td><td class="${b.left > 0 ? 'low' : ''}">${egp(b.left)}</td><td>${b.left > 0 ? `<button class="small ghost" data-supwho="${esc(b.name)}">سدّد</button>` : ''}</td></tr>`));
+  $('#suplog').innerHTML = table(['التاريخ', 'المورد', 'العملية', 'المبلغ', 'ملاحظة', ''],
+    [...L].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 100).map(e => `<tr><td>${when(e.date)}</td><td>${esc(e.supplier)}</td><td>${e.type === 'pay' ? 'سدّدت' : 'عليّ'}</td><td>${egp(e.amount)}</td><td>${esc(e.note)}</td><td><button class="small ghost" data-rmsup="${e.id}">امسح</button></td></tr>`));
 }
 function render() {
   $('#tabs').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-tab="${k}" aria-current="${k === tab}">${v}</button>`).join('');
@@ -302,6 +337,7 @@ function render() {
     ['أصناف قربت تخلص', D.products.filter(p => p.qty <= p.min).length],
     ['إجمالي الأجل', egp(balances().reduce((t, b) => t + Math.max(0, b.left), 0))],
     ['بضاعة المخزن (بالشرا)', egp(stockValue().cost)],
+    ['عليك للموردين', egp(supBalances().reduce((t, b) => t + Math.max(0, b.left), 0))],
   ].map(([k, v], i) => i === 3 ? `<div class="panel" data-low="1" style="cursor:pointer">${k}<b>${v}</b><small class="muted">اضغط للتفاصيل</small></div>` : `<div class="panel">${k}<b>${v}</b></div>`).join('');
 
   renderPick(); renderCart();
@@ -312,6 +348,7 @@ function render() {
 
   $('#buys').innerHTML = table(['رقم', 'التاريخ', 'المورد', 'الصنف', 'الكمية', 'سعر القطعة', 'الإجمالي'],
     D.purchases.map(p => `<tr><td>${p.no}</td><td>${when(p.date)}</td><td>${esc(p.supplier)}</td><td>${esc(p.name)}</td><td>${p.qty}</td><td>${egp(p.cost)}</td><td>${egp(p.total)}</td></tr>`));
+  renderSuppliers();
   const sv = stockValue();
   $('#stockval').innerHTML = [
     ['بضاعة المخزن (بسعر الشرا)', egp(sv.cost)], ['بضاعة المخزن (بسعر البيع)', egp(sv.sale)], ['المكسب المتوقع', egp(sv.sale - sv.cost)], ['عدد القطع / الأصناف', sv.units + ' / ' + sv.items],
@@ -515,6 +552,18 @@ document.addEventListener('click', async e => {
   if (d.rmexp && d.sure) act(() => store.removeExpense(d.rmexp), 'اتمسح المصروف');
   if (d.shift) showShift(D.shifts.find(x => x.id === d.shift));
   if (d.rmdebt && d.sure) act(() => store.removeDebt(d.rmdebt), 'اتمسحت العملية');
+  if (d.rmsup && d.sure) act(() => needLedger().removeEntry(d.rmsup), 'اتمسحت العملية');
+  if (d.supwho !== undefined) { const f = $('#sup'); f.elements.supplier.value = d.supwho; f.elements.amount.focus(); }
+  if (d.sup) {
+    const f = $('#sup');
+    if (f.reportValidity()) {
+      const name = f.elements.supplier.value.trim(), amount = r2(Number(f.elements.amount.value));
+      const left = (supBalances().find(x => supKey(x.name) === supKey(name)) || { left: 0 }).left;
+      if (!(amount > 0)) toast('اكتب مبلغ أكبر من صفر');
+      else if (d.sup === 'pay' && amount > left) toast(`الباقي عليك لـ "${name}" ${egp(left)} بس`);
+      else if (await act(() => needLedger().addEntry({ supplier: name, amount, type: d.sup, note: f.elements.note.value }), d.sup === 'pay' ? 'اتسجل السداد' : 'اتسجل عليك')) f.reset();
+    }
+  }
   if (d.restore) act(() => store.restoreSale(d.restore), 'رجعت للفواتير');
   if (d.who !== undefined) { const f = $('#debt'); f.elements.name.value = d.who; f.elements.phone.value = d.tel; f.elements.amount.focus(); }
   if (d.debt) {
@@ -522,7 +571,7 @@ document.addEventListener('click', async e => {
     if (f.reportValidity() && await act(() => store.addDebt({ ...Object.fromEntries(new FormData(f)), type: d.debt }), d.debt === 'pay' ? 'اتسجل السداد' : 'اتسجل عليه')) f.reset();
   }
   // المسح والمرتجع محتاجين ضغطتين
-  if ((d.cancel || d.remove || d.trash || d.rmdebt || d.rmexp) && !d.sure) { b.dataset.sure = '1'; b.textContent = 'متأكد؟'; }
+  if ((d.cancel || d.remove || d.trash || d.rmdebt || d.rmexp || d.rmsup) && !d.sure) { b.dataset.sure = '1'; b.textContent = 'متأكد؟'; }
   if (d.edit) {
     const p = prod(d.edit), f = $('#product');
     for (const k of ['id', 'name', 'car', 'category', 'cost', 'price', 'qty', 'min']) f.elements[k].value = p[k];
@@ -549,9 +598,27 @@ $('#checkout').onclick = async () => {
 };
 $('#buy').onsubmit = async e => {
   e.preventDefault();
-  const f = e.target;
-  if (await act(() => store.purchase(Object.fromEntries(new FormData(f))), 'اتسجل الشرا وزاد المخزن')) f.reset();
+  const f = e.target, data = Object.fromEntries(new FormData(f));
+  const total = r2(Number(data.qty) * Number(data.cost)), paid = data.paid === '' ? total : r2(Number(data.paid));
+  const supplier = String(data.supplier ?? '').trim(), owed = r2(total - paid);
+  delete data.paid; // الحقل ده بتاع حساب الموردين بس
+  if (!(paid >= 0) || paid > total) return toast('اللي دفعته لازم يكون من صفر لحد ' + egp(total));
+  if (owed > 0 && !supplier) return toast('اكتب اسم المورد عشان الباقي يتسجل عليك');
+  if (owed > 0 && !ledger) return toast('ملف suppliers.js مش مرفوع، ارفعه الأول عشان الباقي يتسجل');
+  if (!(await act(() => store.purchase(data), 'اتسجل الشرا وزاد المخزن'))) return;
+  const p = prod(data.id);
+  f.reset(); updateBuyHint();
+  if (owed > 0) {
+    try { await ledger.addEntry({ supplier, amount: owed, type: 'debt', note: `${data.qty} × ${p ? p.name : 'صنف'}` }); toast(`اتسجل الشرا. وعليك ${egp(owed)} لـ ${supplier}`); }
+    catch { toast(`الشرا اتسجل بس الباقي ${egp(owed)} ماتسجلش. سجّله من "سجّل عليّ" تحت`); }
+  }
 };
+function updateBuyHint() {
+  const f = $('#buy'), total = r2(Number(f.elements.qty.value) * Number(f.elements.cost.value));
+  const paid = f.elements.paid.value === '' ? total : Number(f.elements.paid.value);
+  $('#buyhint').textContent = total > 0 ? `إجمالي الفاتورة ${egp(total)}${paid < total ? ` — الباقي عليك ${egp(r2(total - paid))}` : ''}` : '';
+}
+$('#buy').oninput = updateBuyHint;
 $('#product').onsubmit = async e => {
   e.preventDefault();
   const f = e.target;
@@ -628,6 +695,10 @@ store.watch(data => {
   render();
   if (!trashed) { trashed = true; store.emptyOldTrash(data.trash).catch(() => {}); }
 }, () => toast('مش قادر أقرا البيانات. راجع النت أو قواعد Firestore'));
+import('./suppliers.js').then(m => {
+  ledger = m;
+  m.watchLedger(rows => { L = rows; render(); }, () => toast('مش قادر أقرا حسابات الموردين. ضيف collection اسمها supplierLedger في قواعد Firestore'));
+}).catch(() => toast('ملف suppliers.js مش مرفوع، حساب الموردين مش هيشتغل'));
 if (unlocked) $('#app').hidden = false;
 render();
 </script>
