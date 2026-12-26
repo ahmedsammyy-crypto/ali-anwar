@@ -95,6 +95,29 @@ dialog::backdrop{background:rgba(0,0,0,.7)}
 #login{text-align:center}
 @media(max-width:700px){.bar{position:static;border-radius:24px}}
 </style>
+<style id="invcss">
+#invoice .inv{direction:rtl;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#invoice .inv table{width:100%;border-collapse:collapse;white-space:normal}
+#invoice .inv th,#invoice .inv td{border:0;background:none;color:#111;padding:7px 8px;text-align:right;vertical-align:middle}
+#invoice .inv .side{width:64px;background:#033b3b;color:#fff;text-align:center;padding:12px 4px}
+#invoice .inv .side span{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg);font-size:28px;font-weight:800;white-space:nowrap;line-height:1.3}
+#invoice .inv .head{padding:0 10px 0 0;vertical-align:top}
+#invoice .inv .shop{background:#033b3b;color:#fff;text-align:center;font-size:20px;font-weight:800;padding:9px}
+#invoice .inv .logo-line{margin:6px 0;text-align:center}
+#invoice .inv .logo-line img{width:100%;max-width:150px;height:auto}
+#invoice .inv .info td{background:#033b3b;color:#fff;font-size:13px;vertical-align:top;padding:9px 10px}
+#invoice .inv .items{margin-top:16px}
+#invoice .inv .items th{background:#033b3b;color:#fff;font-weight:700}
+#invoice .inv .items td{border-bottom:1px solid #dde3e3;font-size:14px}
+#invoice .inv .num{white-space:nowrap;text-align:center}
+#invoice .inv .items th.num{text-align:center}
+#invoice .inv .group td{background:#e3eded;font-weight:700}
+#invoice .inv .sum{width:70%;margin:12px 0 0;margin-inline-start:auto}
+#invoice .inv .sum td{border-bottom:1px solid #dde3e3}
+#invoice .inv .sum .total td{background:#033b3b;color:#fff;font-weight:800;font-size:17px;border:0}
+#invoice .inv .thanks{text-align:center;margin:20px 0 0}
+#invoice .inv tr{break-inside:avoid}
+</style>
 </head>
 <body>
 <div class="wrap">
@@ -360,25 +383,12 @@ function renderSuppliers() {
     [...L].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 100).map(e => `<tr><td>${when(e.date)}</td><td>${esc(e.supplier)}</td><td>${supLabel(e)}</td><td>${egp(e.amount)}</td><td>${esc(e.note)}</td><td><button class="small ghost" data-editsup="${e.id}">عدّل</button> <button class="small ghost" data-rmsup="${e.id}">امسح</button></td></tr>`));
 }
 function showSupplier(name) {
-  const cell = 'style="border:1px solid #555;padding:6px"', k = supKey(name);
-  const rows = [
-    ...L.filter(e => supKey(e.supplier) === k).map(e => ({ date: e.date, e })),
-    ...D.purchases.filter(p => supKey(p.supplier || '') === k).map(p => ({ date: p.date, p })),
-  ].sort((a, b) => a.date.localeCompare(b.date));
-  let bal = 0;
-  const trs = rows.map(r => {
-    if (r.p) { const p = r.p; return `<tr><td ${cell}>${when(p.date)}</td><td ${cell}>شرا رقم ${p.no}</td><td ${cell}>${egp(p.total)}</td><td ${cell}>${p.qty} × ${esc(p.name)} بسعر ${egp(p.cost)}${p.paid != null ? ` — دفعت ${egp(p.paid)}` : ''}</td><td ${cell}>—</td></tr>`; }
-    const e = r.e, sign = e.type === 'debt' ? 1 : (e.type === 'credit' && e.settle === 'cash' ? 0 : -1);
-    bal = r2(bal + sign * e.amount);
-    const what = e.type === 'credit' && e.qty ? `${e.qty} × ${esc(e.name)} — ${esc(e.note)}` : esc(e.note);
-    return `<tr><td ${cell}>${when(e.date)}</td><td ${cell}>${supLabel(e)}</td><td ${cell}>${egp(e.amount)}</td><td ${cell}>${what}</td><td ${cell}>${egp(bal)}</td></tr>`;
-  });
-  shownSale = null; curReport = null;
-  $('#invoice').innerHTML = `<h2 style="text-align:center">حساب المورد ${esc(name)}</h2>
-    <table width="100%" style="border-collapse:collapse"><tr>${['التاريخ', 'العملية', 'المبلغ', 'التفاصيل', 'الرصيد بعدها'].map(h => `<th ${cell}>${h}</th>`).join('')}</tr>${trs.join('')}
-    <tr><th colspan="2" ${cell}>المتبقي عليك</th><th colspan="3" ${cell}>${egp(bal)}</th></tr></table>
-    <p style="font-size:12px;color:#555">الرصيد بيتحسب من العمليات المسجلة في حساب المورد. صفوف الشرا للمعلومية، وبتظهر آخر 100 شرا بس.</p>`;
-  $('#credit').hidden = true; $('#saverep').hidden = true;
+  const rows = [['المجموع', s.subtotal], ['الخصم', s.discount]];
+  if (owed > 0) rows.push(['إجمالي الفاتورة', s.total], ['المدفوع وقت البيع', r2(s.total - owed)]);
+  $('#invoice').innerHTML = `<div class="inv">${invHead(owed > 0 ? 'فاتورة آجل' : 'فاتورة', [`فاتورة رقم: <b>${s.no}</b>${s.cancelled ? ' <b>(ملغية / مرتجع)</b>' : ''}`, `التاريخ: ${when(s.date)}`, `الزبون: <b>${esc(s.customer || 'زبون نقدي')}</b>`, esc(s.phone)].filter(Boolean))}
+    <table class="items">${invCols}${s.items.map(itemRow).join('')}</table>
+    ${owed > 0 ? sumRows(rows, 'الباقي أجل', owed) : sumRows(rows, 'المطلوب', s.total)}
+    <p class="thanks">شكراً لزيارتكم</p></div>`;
   $('#dlg').showModal();
 }
 function render() {
@@ -467,6 +477,15 @@ function resetCart() {
   cart = {};
   $('#customer').value = $('#phone').value = ''; $('#discount').value = 0; $('#paid').value = '';
 }
+const day2 = iso => new Date(iso).toLocaleDateString('ar-EG-u-nu-latn', { dateStyle: 'short' });
+// شكل الفاتورة الموحد (للفاتورة وحساب الزبون)
+const invHead = (title, lines) => `<table><tr><td class="side"><span>${title}</span></td><td class="head">
+  <div class="shop">علي أنور لقطع غيار السيارات</div>
+  <p class="logo-line"><img src="${LOGO}" alt=""></p>
+  <table class="info"><tr><td>${lines.join('<br>')}</td><td>${PHONES.map(([n, p]) => `${n}: <b dir="ltr">${p}</b>`).join('<br>')}</td></tr></table></td></tr></table>`;
+const invCols = '<tr><th>الصنف</th><th class="num">السعر</th><th class="num">الكمية</th><th class="num">الإجمالي</th></tr>';
+const itemRow = i => `<tr><td>${esc(i.name)} ${esc(i.car)}</td><td class="num">${egp(i.price)}</td><td class="num">${i.qty}</td><td class="num">${egp(i.total)}</td></tr>`;
+const sumRows = (rows, label, value) => `<table class="sum">${rows.map(([k, v]) => `<tr><td>${k}</td><td class="num">${egp(v)}</td></tr>`).join('')}<tr class="total"><td>${label}</td><td class="num">${egp(value)}</td></tr></table>`;
 function showInvoice(s, owedNow) {
   const owed = owedNow || rsum(D.debts.filter(e => e.type !== 'pay' && e.sale == s.no), e => e.amount);
   shownSale = s; $('#credit').hidden = owed > 0; $('#saverep').hidden = true;
@@ -534,19 +553,36 @@ function showLow() {
 }
 const custEntries = name => D.debts.filter(e => supKey(e.name) === supKey(name));
 function showCustomer(name) {
-  const cell = 'style="border:1px solid #555;padding:6px"';
   const list = [...custEntries(name)].sort((a, b) => a.date.localeCompare(b.date));
+  const phone = list.map(e => e.phone).filter(Boolean).pop();
+  let bought = 0, atSale = 0, later = 0, body = '';
+  const done = new Set();
+  for (const e of list) {
+    if (e.type === 'pay') {
+      later += e.amount;
+      continue;
+    }
+    const s = e.sale && [...D.sales, ...OLD].find(x => x.no == e.sale);
+    if (!s) { // دين مكتوب يدوي أو فاتورة مش متحملة
+      bought += e.amount;
+      body += `<tr class="group"><td colspan="3">${day2(e.date)}: ${esc(e.note || 'دين')}</td><td class="num">${egp(e.amount)}</td></tr>`;
+      continue;
+    }
+    if (done.has(s.no)) continue;
+    done.add(s.no);
+    const owed = rsum(list.filter(x => x.type !== 'pay' && x.sale == s.no), x => x.amount);
+    bought += s.total; atSale += s.total - owed;
+    body += `<tr class="group"><td colspan="3">فاتورة ${s.no}${s.cancelled ? ' (مرتجع)' : ''}، ${when(s.date)}</td><td class="num">${egp(s.total)}</td></tr>${s.items.map(itemRow).join('')}`;
+    if (Number(s.discount) > 0) body += `<tr><td colspan="3">خصم</td><td class="num">${egp(s.discount)}</td></tr>`;
+  }
+  const pays = list.filter(e => e.type === 'pay');
   const left = r2(rsum(list, e => e.type === 'pay' ? -e.amount : e.amount));
-  const detail = e => {
-    const s = e.sale && D.sales.find(x => x.no == e.sale);
-    if (!s) return esc(e.note);
-    return `فاتورة ${s.no}${s.cancelled ? ' (مرتجع)' : ''}<br>${s.items.map(i => `${i.qty} × ${esc(i.name)} ${esc(i.car)} = ${egp(i.total)}`).join('<br>')}<br>الإجمالي ${egp(s.total)} — دفع وقتها ${egp(r2(s.total - e.amount))}`;
-  };
   shownSale = null; curReport = null;
-  $('#invoice').innerHTML = `<h2 style="text-align:center">حساب ${esc(name)}</h2>
-    <table width="100%" style="border-collapse:collapse"><tr>${['التاريخ', 'العملية', 'المبلغ', 'التفاصيل'].map(h => `<th ${cell}>${h}</th>`).join('')}</tr>
-    ${list.map(e => `<tr><td ${cell}>${when(e.date)}</td><td ${cell}>${e.type === 'pay' ? 'سدّد' : 'عليه'}</td><td ${cell}>${egp(e.amount)}</td><td ${cell}>${detail(e)}</td></tr>`).join('')}
-    <tr><th colspan="2" ${cell}>المتبقي</th><th colspan="2" ${cell}>${egp(left)}</th></tr></table>`;
+  $('#invoice').innerHTML = `<div class="inv">${invHead('فاتورة آجل', [`الزبون: <b>${esc(name)}</b>`, esc(phone || ''), `التاريخ: ${day2(Date.now())}`].filter(Boolean))}
+    <table class="items">${invCols}${body}</table>
+    ${pays.length ? `<table class="items"><tr><th>الدفعات اللي اتسددت</th><th class="num">المبلغ</th></tr>${pays.map(e => `<tr><td>${when(e.date)}</td><td class="num">${egp(e.amount)}</td></tr>`).join('')}</table>` : ''}
+    ${sumRows([['إجمالي المشتريات', r2(bought)], ['المدفوع وقت الشرا', r2(atSale)], ['المسدد بعد كده', r2(later)]], 'المتبقي', left)}
+    <p class="thanks">شكراً لزيارتكم</p></div>`;
   $('#credit').hidden = true; $('#saverep').hidden = true;
   $('#dlg').showModal();
 }
@@ -894,7 +930,7 @@ $('#credit').onclick = async () => {
   if (await act(() => store.addDebt({ name, phone: s.phone, amount: s.total, type: 'debt', sale: s.no, note: 'فاتورة رقم ' + s.no }), 'اتسجل في الأجل')) $('#dlg').close();
 };
 $('#close').onclick = () => $('#dlg').close();
-$('#word').onclick = () => download(`invoice-${shownSale?.no ?? 'report'}.doc`, `<html dir="rtl"><head><meta charset="utf-8"></head><body style="font-family:Arial">${$('#invoice').innerHTML.replace(/<p class="logo-line"[\s\S]*?<\/p>/, '')}</body></html>`, 'application/msword');
+$('#word').onclick = () => download(`invoice-${shownSale?.no ?? 'report'}.doc`, `<html dir="rtl"><head><meta charset="utf-8"></head><body style="font-family:Arial"><style>${$('#invcss').textContent}</style><div id="invoice">${$('#invoice').innerHTML.replace(/<p class="logo-line"[\s\S]*?<\/p>/, '')}</div></body></html>`, 'application/msword');
 if (!store.configured) toast('لسه محتاج تحط بيانات Firebase في ملف firebase-config.js');
 store.watch(data => {
   D = data;
