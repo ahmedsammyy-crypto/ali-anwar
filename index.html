@@ -59,6 +59,16 @@ button:active:not(:disabled){transform:scale(.95)}
 #gate input::placeholder{letter-spacing:0;font-size:15px;opacity:.6}
 #gate button{width:100%;padding:13px;font-size:16px;border-radius:18px;margin-top:4px;box-shadow:0 8px 22px rgba(255,122,31,.35)}
 #gate p{min-height:1.6em;margin:8px 0}
+/* المخزن: بحث وتنقل بالماوس */
+#stockq{width:100%;box-sizing:border-box;margin:0 0 10px}
+#stock{overflow:auto;max-height:70vh;cursor:grab;user-select:none}
+#stock.drag{cursor:grabbing}
+#stock table{border-collapse:separate;border-spacing:0}
+#stock th:first-child{right:0}
+#stock tr:first-child th{position:sticky;top:0;z-index:2;background:#2a1a11}
+#stock tr:first-child th:first-child{z-index:3}
+#stock td:first-child{position:sticky;right:0;z-index:1;background:#2a1a11;white-space:normal;min-width:130px;max-width:45vw}
+#stock tr:hover td{background:#4a2c1a}
 </style>
 <style>
 nav button{background:transparent;color:var(--fg);border:1px solid var(--line)}
@@ -226,7 +236,7 @@ dialog::backdrop{background:rgba(0,0,0,.7)}
         <div class="row"><button>احفظ الصنف</button><button type="reset" class="ghost">صنف جديد</button></div>
       </form>
       <div class="stats" id="stockval"></div>
-      <div class="panel" style="margin-top:14px"><div class="row" style="justify-content:space-between"><h3>المخزن</h3><div class="row"><button class="small" data-backup="1">نسخة احتياطية</button><button class="small ghost" data-export="stock">نزّل Excel</button></div></div><p class="muted" id="bknote" style="margin:4px 0 8px"></p><div class="scroll" id="stock"></div></div>
+      <div class="panel" style="margin-top:14px"><div class="row" style="justify-content:space-between"><h3>المخزن</h3><div class="row"><button class="small" data-backup="1">نسخة احتياطية</button><button class="small ghost" data-export="stock">نزّل Excel</button></div></div><p class="muted" id="bknote" style="margin:4px 0 8px"></p><input id="stockq" type="search" placeholder="دوّر في المخزن بالاسم أو العربية أو القسم" aria-label="بحث في المخزن"><p class="muted" id="stockn" style="margin:0 0 6px"></p><div class="scroll" id="stock" tabindex="0"></div></div>
     </main>
 
     <main id="t-shift" hidden>
@@ -413,6 +423,40 @@ function showSupplier(name) {
   $('#credit').hidden = true; $('#saverep').hidden = true;
   $('#dlg').showModal();
 }
+// بحث المخزن: بيتجاهل الفرق بين أ/ا و ة/ه و ى/ي
+const plain = t => String(t).toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+function filterStock() {
+  const words = plain($('#stockq').value).split(/\s+/).filter(Boolean);
+  let found = 0;
+  for (const tr of document.querySelectorAll('#stock tr')) {
+    const cells = [...tr.querySelectorAll('td')];
+    if (!cells.length) { if (tr.rowIndex) tr.hidden = words.length > 0; continue; } // صف الإجمالي
+    const text = plain(cells.slice(0, 3).map(c => c.textContent).join(' '));
+    tr.hidden = !words.every(w => text.includes(w));
+    if (!tr.hidden) found++;
+  }
+  $('#stockn').textContent = words.length ? (found ? `لقيت ${found} صنف` : 'مفيش صنف بالاسم ده') : '';
+}
+// سحب الجدول بالماوس في كل الاتجاهات
+function dragScroll(box) {
+  let from = null;
+  box.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest('button')) return;
+    const r = box.getBoundingClientRect();
+    if (e.clientX - r.left < box.offsetWidth - box.clientWidth || e.clientY - r.top > box.clientHeight) return; // شريط التمرير نفسه
+    from = { x: e.clientX, y: e.clientY };
+    box.setPointerCapture(e.pointerId);
+    box.classList.add('drag');
+  });
+  box.addEventListener('pointermove', e => {
+    if (!from) return;
+    box.scrollLeft -= e.clientX - from.x;
+    box.scrollTop -= e.clientY - from.y;
+    from = { x: e.clientX, y: e.clientY };
+  });
+  for (const t of ['pointerup', 'pointercancel']) box.addEventListener(t, () => { from = null; box.classList.remove('drag'); });
+}
+
 function render() {
   // تاريخ آخر عملية اتسجلت
   const last = Math.max(0, ...[D.sales, D.purchases, D.debts, D.expenses, L].flat().map(x => Date.parse(x?.editedAt || x?.date) || 0));
@@ -456,6 +500,7 @@ function render() {
   $('#stock').innerHTML = table(['الصنف', 'العربية', 'القسم', 'الشرا', 'البيع', 'الكمية', 'قيمة بالشرا', 'قيمة بالبيع', 'اتضاف', ''],
     [...D.products.map(p => `<tr><td>${esc(p.name)}</td><td>${esc(p.car)}</td><td>${esc(p.category)}</td><td>${egp(p.cost)}</td><td>${egp(p.price)}</td><td class="${p.qty <= p.min ? 'low' : ''}">${p.qty}${p.qty <= p.min ? ' (قرب يخلص)' : ''}</td><td>${egp(p.cost * p.qty)}</td><td>${egp(p.price * p.qty)}</td><td>${p.addedAt ? when(p.addedAt) : '—'}${p.lastStockAt ? `<br><small class="muted">آخر توريد ${when(p.lastStockAt)}</small>` : ''}</td><td><button class="small ghost" data-edit="${p.id}">عدّل</button> <button class="small ghost" data-remove="${p.id}">امسح</button></td></tr>`),
     D.products.length ? `<tr><th colspan="5">الإجمالي</th><th>${sv.units}</th><th>${egp(sv.cost)}</th><th>${egp(sv.sale)}</th><th colspan="2"></th></tr>` : ''].filter(Boolean));
+  filterStock();
   $('#log').innerHTML = table(['فاتورة', 'التاريخ', 'الزبون', 'الإجمالي', 'المكسب', ''],
     D.sales.filter(s => !s.deleted).map(logRow));
   $('#trash').innerHTML = table(['فاتورة', 'اتحذفت', 'هتتمسح بعد', 'الزبون', 'الإجمالي', ''],
@@ -797,6 +842,8 @@ $('#cart').onchange = e => {
   renderCart();
 };
 $('#q').oninput = renderPick;
+$('#stockq').oninput = () => { filterStock(); $('#stock').scrollTop = 0; };
+dragScroll($('#stock'));
 $('#discount').oninput = totals;
 $('#paid').oninput = totals;
 $('#clear').onclick = () => { resetCart(); renderCart(); };
