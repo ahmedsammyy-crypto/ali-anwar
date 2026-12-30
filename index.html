@@ -362,6 +362,13 @@ button.ghost{background:#2b211c!important;color:#fff!important;border:1px solid 
       </div>
       <div class="panel">
         <h3>فاتورة جديدة</h3>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px" id="loose">
+          <b style="width:100%">فرط</b>
+          <input id="lname" placeholder="اسم الحاجة (سلك مثلًا)" aria-label="اسم صنف الفرط" style="flex:2 1 150px;min-width:0">
+          <input id="lprice" type="number" min="0.01" step="any" inputmode="decimal" placeholder="السعر" aria-label="سعر الواحدة" style="flex:1 1 80px;min-width:0">
+          <input id="lqty" type="number" min="1" step="1" value="1" aria-label="الكمية" style="flex:1 1 60px;min-width:0">
+          <button type="button" id="ladd">ضيف</button>
+        </div>
         <div id="cart"></div>
         <div class="grid" style="margin-top:12px">
           <label>اسم الزبون<input id="customer"></label>
@@ -554,7 +561,8 @@ let tab = 'sale';
 const when = iso => new Date(iso).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' });
 const day = d => new Date(d).toDateString();
 const table = (head, rows) => rows.length ? `<table><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${rows.join('')}</table>` : '<p class="muted">لسه مفيش حاجة هنا.</p>';
-const prod = id => D.products.find(p => p.id == id);
+const loose = {}; // أصناف الفرط اللي في الفاتورة الحالية
+const prod = id => loose[id] || D.products.find(p => p.id == id);
 
 const logRow = s => `<tr class="${s.cancelled ? 'void' : ''}"><td>${s.no}</td><td>${when(s.date)}</td><td>${esc(s.customer || 'زبون نقدي')}</td><td>${egp(s.total)}</td><td>${egp(s.profit)}</td><td><button class="small ghost" data-show="${s.no}">اعرض</button> ${s.cancelled ? '' : `<button class="small ghost" data-cancel="${s.no}">مرتجع</button>`} <button class="small ghost" data-trash="${s.no}">احذف</button></td></tr>`;
 const stockValue = () => D.products.reduce((a, p) => ({ cost: a.cost + p.cost * p.qty, sale: a.sale + p.price * p.qty, units: a.units + p.qty, items: a.items + 1 }), { cost: 0, sale: 0, units: 0, items: 0 });
@@ -924,7 +932,7 @@ document.addEventListener('click', async e => {
   if (d.backup) { backup(); toast('اتنزلت نسخة احتياطية بكل البيانات'); }
   if (d.rep) showReport(D.reports.find(r => r.month === d.rep));
   if (d.show) showInvoice([...D.sales, ...OLD].find(s => s.no == d.show));
-  if (d.cancel && b.dataset.sure) after(act(() => store.cancelSale(d.cancel), 'اتعمل مرتجع والقطع رجعت المخزن'));
+  if (d.cancel && b.dataset.sure) after(act(() => cancelAny(d.cancel), 'اتعمل مرتجع والقطع رجعت المخزن'));
   if (d.remove && b.dataset.sure) act(() => store.removeProduct(d.remove), 'اتمسح الصنف');
   if (d.trash && d.sure) after(act(() => store.trashSale(d.trash), 'اتنقلت لسلة المهملات'));
   if (d.purge || d.purgeall) {
@@ -1039,6 +1047,62 @@ $('#cart').onchange = e => {
   cart[id] = Math.min(Math.max(q || 1, 1), prod(id).qty);
   renderCart();
 };
+$('#ladd').onclick = () => {
+  const name = $('#lname').value.trim().slice(0, 80), price = r2(Number($('#lprice').value)), qty = Number($('#lqty').value);
+  if (!name) return toast('اكتب اسم الحاجة');
+  if (!(price > 0)) return toast('اكتب السعر');
+  if (!Number.isInteger(qty) || qty < 1) return toast('الكمية لازم تكون رقم صحيح');
+  const id = 'loose' + Date.now();
+  loose[id] = { name, car: '', price, qty: 100000 };
+  cart[id] = qty; $('#lname').value = $('#lprice').value = ''; $('#lqty').value = 1;
+  renderCart();
+};
+$('#loose').onkeydown = e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); $('#ladd').click(); } };
+
+// بيع ومرتجع الفواتير اللي فيها فرط (الفرط مالوش مخزن)
+const fs = () => import('https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js');
+async function sellLoose({ items, customer, phone, discount }) {
+  const { getFirestore, doc, runTransaction } = await fs(), db = getFirestore();
+  const off = r2(Number(discount || 0));
+  if (!(off >= 0)) throw new Error('قيمة غلط: الخصم');
+  return runTransaction(db, async t => {
+    const counters = doc(db, 'meta', 'counters'), c = (await t.get(counters)).data() || {};
+    const lines = [], stock = [];
+    for (const i of items) {
+      let p = i, id = '';
+      if (!i.loose) {
+        const ref = doc(db, 'products', i.id), snap = await t.get(ref);
+        if (!snap.exists()) throw new Error('فيه صنف اتمسح من المخزن');
+        p = snap.data(); id = i.id;
+        if (i.qty > p.qty) throw new Error(`المتاح من "${p.name}" ${p.qty} بس`);
+        stock.push([ref, p.qty - i.qty]);
+      }
+      lines.push({ id, ...(i.loose && { loose: true }), name: p.name, car: p.car || '', price: p.price, cost: i.loose ? 0 : p.cost, qty: i.qty, total: r2(p.price * i.qty) });
+    }
+    const subtotal = r2(lines.reduce((a, i) => a + i.total, 0));
+    if (off > subtotal) throw new Error('الخصم أكبر من الإجمالي');
+    const total = r2(subtotal - off), no = c.sale || 1;
+    const sale = { no, date: new Date().toISOString(), customer: String(customer || '').slice(0, 80), phone: String(phone || '').slice(0, 80), items: lines, subtotal, discount: off, total,
+      profit: r2(total - lines.reduce((a, i) => a + i.cost * i.qty, 0)), cancelled: false };
+    stock.forEach(([ref, qty]) => t.update(ref, { qty }));
+    t.set(doc(db, 'sales', String(no)), sale);
+    t.set(counters, { ...c, sale: no + 1 });
+    return sale;
+  });
+}
+async function cancelAny(no) {
+  const { getFirestore, doc, getDoc, runTransaction } = await fs(), db = getFirestore(), ref = doc(db, 'sales', String(no));
+  const old = (await getDoc(ref)).data();
+  if (!old?.items.some(i => i.loose)) return store.cancelSale(no);
+  return runTransaction(db, async t => {
+    const s = (await t.get(ref)).data();
+    if (!s || s.cancelled) throw new Error('الفاتورة مش موجودة أو ملغية');
+    const found = [];
+    for (const i of s.items.filter(x => !x.loose)) found.push({ i, snap: await t.get(doc(db, 'products', i.id)) });
+    found.forEach(({ i, snap }) => { if (snap.exists()) t.update(snap.ref, { qty: snap.data().qty + i.qty }); });
+    t.update(ref, { cancelled: true });
+  });
+}
 $('#q').oninput = renderPick;
 $('#stockq').oninput = () => { filterStock(); $('#stock').scrollTop = 0; };
 dragScroll($('#stock'));
@@ -1046,15 +1110,15 @@ $('#discount').oninput = totals;
 $('#paid').oninput = totals;
 $('#clear').onclick = () => { resetCart(); renderCart(); };
 $('#checkout').onclick = async () => {
-  const items = Object.entries(cart).map(([id, qty]) => ({ id, qty }));
-  const total = r2(Math.max(0, items.reduce((t, i) => t + prod(i.id).price * i.qty, 0) - (Number($('#discount').value) || 0)));
+  const items = Object.entries(cart).map(([id, qty]) => loose[id] ? { loose: true, name: loose[id].name, price: loose[id].price, qty } : { id, qty });
+  const total = r2(Math.max(0, items.reduce((t, i) => t + (i.loose ? i.price : prod(i.id).price) * i.qty, 0) - (Number($('#discount').value) || 0)));
   const v = $('#paid').value, paid = v === '' ? total : r2(Number(v));
   const name = $('#customer').value.trim(), phone = $('#phone').value.trim();
   if (items.length) {
     if (!(paid >= 0) || paid > total) return toast('المدفوع لازم يكون من صفر لحد ' + egp(total));
     if (paid < total && !name) return toast('اكتب اسم الزبون عشان الباقي يتسجل عليه');
   }
-  const sale = await act(() => store.sell({ items, customer: name, phone, discount: $('#discount').value }));
+  const sale = await act(() => (items.some(i => i.loose) ? sellLoose : store.sell)({ items, customer: name, phone, discount: $('#discount').value }));
   if (!sale) return;
   resetCart(); renderCart();
   const owed = r2(sale.total - paid);
