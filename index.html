@@ -1220,6 +1220,7 @@ css.textContent = `#bell{position:fixed;top:12px;left:12px;z-index:60;width:48px
 #bell b{position:absolute;top:-4px;right:-4px;min-width:20px;border-radius:10px;background:#e11d48;color:#fff;font-size:12px;line-height:20px}
 #feed{position:fixed;top:68px;left:12px;z-index:60;width:min(360px,calc(100vw - 24px));max-height:70vh;overflow:auto;background:#1a1411;color:#fff;border:1px solid #ffffff30;border-radius:16px;padding:8px;box-shadow:0 16px 40px #000a}
 #feed details{padding:10px;border-bottom:1px solid #ffffff1a}#feed summary{cursor:pointer}#feed small{display:block;opacity:.65}#feed details.new{background:#ffb02022}
+@media screen and (max-width:700px){#bell{position:absolute}}
 #app[hidden]~#bell,#app[hidden]~#feed,#bell[hidden],#feed[hidden]{display:none}@media print{#bell,#feed{display:none}}`;
 document.head.append(css);
 const bell = document.createElement('button'), feed = document.createElement('div');
